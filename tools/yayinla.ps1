@@ -53,6 +53,22 @@ try {
     if ($ver -ne $Surum) { throw "Exe sürümü $ver, beklenen $Surum." }
     Adim "MetroKafeLANViewer.zip hazırlanıyor"
     Compress-Archive -Path $exe -DestinationPath (Join-Path $out 'MetroKafeLANViewer.zip') -CompressionLevel Optimal -ErrorAction Stop
+
+    # Programlar yalnızca bu anahtarla imzalanmış paketi kurar (açık anahtar Updater.cs'de). Özel anahtar depoya girmez;
+    # kaybolursa kurulu programlar yeni sürümü kabul etmez, elle yeniden kurulum gerekir: yedekleyin.
+    Adim "Paket imzalanıyor"
+    $anahtar = Join-Path $env:USERPROFILE '.metrokafe\lanviewer-imza.xml'
+    if (-not (Test-Path $anahtar)) { throw "İmza anahtarı bulunamadı: $anahtar" }
+    $zipYolu = Join-Path $out 'MetroKafeLANViewer.zip'
+    $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+    $rsa.PersistKeyInCsp = $false
+    $rsa.FromXmlString([IO.File]::ReadAllText($anahtar))
+    $fs = [IO.File]::OpenRead($zipYolu)
+    try { $ozet = [System.Security.Cryptography.SHA256]::Create().ComputeHash($fs) } finally { $fs.Close() }
+    $oid = [System.Security.Cryptography.CryptoConfig]::MapNameToOID('SHA256')
+    $imza = $rsa.SignHash($ozet, $oid)
+    if (-not $rsa.VerifyHash($ozet, $oid, $imza)) { throw "İmza doğrulanamadı." }
+    [IO.File]::WriteAllBytes("$zipYolu.sig", $imza)
 }
 catch {
     [IO.File]::WriteAllText($props, $xml)
@@ -78,10 +94,11 @@ if (-not (Dene { git push -q origin HEAD $tag })) {
 
 Adim "Sürüm $tag yükleniyor"
 $zip = Join-Path $out 'MetroKafeLANViewer.zip'
+$sig = "$zip.sig"
 $baslik = "Sürüm $Surum"
 $not = if ($notlar) { $notlar } else { $baslik }
-if (-not (Dene { gh release view $tag *> $null; if ($LASTEXITCODE -eq 0) { gh release upload $tag $zip --clobber } else { gh release create $tag $zip --title $baslik --notes $not } })) {
-    Dur "Sürüm yüklenemedi. Tekrar denemek için: gh release upload $tag yayin\$Surum\MetroKafeLANViewer.zip --clobber"
+if (-not (Dene { gh release view $tag *> $null; if ($LASTEXITCODE -eq 0) { gh release upload $tag $zip $sig --clobber } else { gh release create $tag $zip $sig --title $baslik --notes $not } })) {
+    Dur "Sürüm yüklenemedi. Tekrar denemek için: gh release upload $tag yayin\$Surum\MetroKafeLANViewer.zip yayin\$Surum\MetroKafeLANViewer.zip.sig --clobber"
 }
 
 Write-Host "`nTAMAM: $tag yayınlandı." -ForegroundColor Green

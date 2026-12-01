@@ -470,7 +470,13 @@ public partial class MainWindow : Window
             FileName = $"ag-cihazlari-{DateTime.Now:yyyy-MM-dd-HHmm}.csv",
         };
         if (dlg.ShowDialog(this) != true) return;
-        static string Q(string? s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
+        // Cihaz adları ağdan gelir; "=" gibi başlayan bir ad Excel'de formül olarak çalışmasın diye başına ' konur
+        static string Q(string? s)
+        {
+            s ??= "";
+            if (s.Length > 0 && "=+-@\t\r".Contains(s[0])) s = "'" + s;
+            return "\"" + s.Replace("\"", "\"\"") + "\"";
+        }
         var sb = new StringBuilder("Durum;IP;Ad;Tür;MAC;Üretici;Ping;Portlar;İlk görülme;Son görülme;Not;Uyarı\r\n");
         foreach (var d in _view.Cast<Device>())
             sb.AppendLine(string.Join(";", Q(d.StatusText), Q(d.Ip), Q(d.DisplayName), Q(d.KindText), Q(d.Mac), Q(d.Vendor), Q(d.PingText),
@@ -555,13 +561,8 @@ public partial class MainWindow : Window
         {
             await Updater.InstallAsync(_settings, _update, p => Dispatcher.Invoke(() => UpdateText.Text = p));
             _monitor.Save();
-            // Yeni exe, bu süreç kapanınca tek-kopya kilidine takılmasın diye biraz bekleyip açılır
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c timeout /t 2 /nobreak >nul & start \"\" \"{Updater.ExePath}\"")
-            {
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = false,
-            });
+            // Yeni exe, bu süreç kapanana kadar bekler; yoksa tek-kopya kilidine takılırdı
+            Process.Start(new ProcessStartInfo(Updater.ExePath, $"--bekle {Environment.ProcessId}") { UseShellExecute = false });
             ExitApp();
         }
         catch (Exception ex)

@@ -20,6 +20,26 @@ public partial class App : Application
             UpdateFromCommandLine();
             return;
         }
+#if DEBUG
+        // MKL_VERIFY="paket.zip|paket.zip.sig|sonuc.txt": imza doğrulama denemesi
+        if (Environment.GetEnvironmentVariable("MKL_VERIFY") is { } verify && verify.Split('|') is [var zip, var sig, var outFile])
+        {
+            File.WriteAllText(outFile, Updater.DebugVerify(zip, sig).ToString());
+            Shutdown();
+            return;
+        }
+#endif
+        // Güncellemeden sonra: eski süreç kapanana kadar (en çok 15 sn) beklenir
+        int wait = Array.FindIndex(e.Args, a => a.Equals("--bekle", StringComparison.OrdinalIgnoreCase));
+        if (wait >= 0 && wait + 1 < e.Args.Length && int.TryParse(e.Args[wait + 1], out int pid))
+        {
+            try
+            {
+                using var old = System.Diagnostics.Process.GetProcessById(pid);
+                old.WaitForExit(15000);
+            }
+            catch { }
+        }
         // Program zaten açıksa onu öne getirip çıkılır
         _mutex = new Mutex(true, MutexName, out bool first);
         if (!first)

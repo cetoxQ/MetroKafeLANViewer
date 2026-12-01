@@ -79,6 +79,18 @@ public sealed class Scanner
             int web = ports.Contains(80) ? 80 : ports.Contains(8080) ? 8080 : 0;
             if (web != 0) banner = await Probes.HttpBannerAsync(ip, web, 2000);
         }
-        return new(ipNum, mac, ms, nb?.Name, nb?.Group, dns, ports, banner);
+        return new(ipNum, mac, ms, Clean(nb?.Name), Clean(nb?.Group), Clean(dns), ports, Clean(banner));
+    }
+
+    /// <summary>
+    /// Ad ve başlıklar ağdaki herhangi bir cihazdan gelir: satır sonu gibi kontrol karakterleri (olay günlüğüne sahte satır
+    /// yazdırmaya yarar) atılır, uzunluk sınırlanır.
+    /// </summary>
+    static string? Clean(string? s)
+    {
+        if (s == null) return null;
+        var t = new string([.. s.Where(c => !char.IsControl(c))]).Trim();
+        if (t.Length > 160) t = t[..160];
+        return t.Length == 0 ? null : t;
     }
 }

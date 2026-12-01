@@ -98,7 +98,17 @@ public static class Store
         }
     }
 
-    public static AppSettings LoadSettings() => Read<AppSettings>(SettingsFile) ?? new();
+    public static AppSettings LoadSettings()
+    {
+        var s = Read<AppSettings>(SettingsFile) ?? new();
+        // Eski sürümler anahtarı bilgisayar kapsamında saklıyordu (her kullanıcı çözebilirdi); kullanıcı kapsamına taşınır
+        if (s.Token != null && !s.Token.StartsWith(UserPrefix, StringComparison.Ordinal))
+        {
+            s.Token = Unprotect(s.Token) is { } legacy ? Protect(legacy) : null;
+            SaveSettings(s);
+        }
+        return s;
+    }
     public static void SaveSettings(AppSettings s) => Write(SettingsFile, s);
     public static DeviceFile LoadDevices() => Read<DeviceFile>(DevicesFile) ?? new();
     public static void SaveDevices(DeviceFile f) => Write(DevicesFile, f);
@@ -132,15 +142,20 @@ public static class Store
 
     static readonly byte[] Entropy = "MetroKafe.LANViewer"u8.ToArray();
 
+    /// <summary>GitHub anahtarı yalnızca bu Windows kullanıcısının çözebileceği biçimde (DPAPI, CurrentUser) saklanır.</summary>
+    /// <remarks>DPAPI çözerken kapsamı verinin kendisinden okur; eski (bilgisayar kapsamlı) veriyi ayırmak için önek kullanılır.</remarks>
     public static string Protect(string text) =>
-        Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(text.Trim()), Entropy, DataProtectionScope.LocalMachine));
+        UserPrefix + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(text.Trim()), Entropy, DataProtectionScope.CurrentUser));
+
+    const string UserPrefix = "u:";
 
     public static string? Unprotect(string? data)
     {
         if (string.IsNullOrEmpty(data)) return null;
+        if (data.StartsWith(UserPrefix, StringComparison.Ordinal)) data = data[UserPrefix.Length..];
         try
         {
-            return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(data), Entropy, DataProtectionScope.LocalMachine));
+            return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(data), Entropy, DataProtectionScope.CurrentUser));
         }
         catch
         {
